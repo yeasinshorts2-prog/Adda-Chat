@@ -1,0 +1,54 @@
+name: Build APK
+
+on:
+  push:
+    paths: ['**.zip', 'config.js', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Zip ফাইল খোলা
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -ne 1 ]; then
+            echo "::error::repository-র মূল ফোল্ডারে ঠিক একটি zip ফাইল রাখুন"; exit 1
+          fi
+          unzip -o "${zips[0]}" -d unzipped
+          dir=$(dirname "$(find unzipped -name package.json -not -path '*/node_modules/*' | head -n 1)")
+          mv "$dir" app
+          # মূল ফোল্ডারে আলাদা config.js থাকলে সেটাই ব্যবহার হবে
+          if [ -f config.js ]; then cp config.js app/config.js; fi
+          if grep -q "YOUR-PROJECT\|YOUR-ANON-KEY" app/config.js; then
+            echo "::error::config.js-এ Supabase URL ও key বসানো হয়নি"; exit 1
+          fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: APK তৈরি
+        working-directory: app
+        run: |
+          npm install
+          mkdir -p www
+          cp index.html style.css app.js config.js www/
+          npx cap add android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: adda-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
